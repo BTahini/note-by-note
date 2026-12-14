@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Note by Note</title>
+<meta name="description" content="Sheet music line by line, with note names and piano keys.">
+<meta name="theme-color" content="#1d2230">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Note by Note">
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1d2230;--mute:#667085;--line:#ddd8cd;--rh:#d9552c;--lh:#2563c9;--acc:#1d2230;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#14161c;--card:#1e212a;--ink:#eceae4;--mute:#9aa3b2;--line:#333846;--rh:#f07a52;--lh:#6aa0f5;--acc:#eceae4;--on:#14161c}}
+:root[data-theme=dark]{--bg:#14161c;--card:#1e212a;--ink:#eceae4;--mute:#9aa3b2;--line:#333846;--rh:#f07a52;--lh:#6aa0f5;--acc:#eceae4;--on:#14161c}
+:root[data-theme=light]{--bg:#f6f4ef;--card:#fff;--ink:#1d2230;--mute:#667085;--line:#ddd8cd;--rh:#d9552c;--lh:#2563c9;--acc:#1d2230;--on:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:900px;margin:0 auto;padding:14px 12px 80px}
+h1{font-size:1.4rem;margin:6px 0 2px}h2{font-size:1.05rem;margin:22px 0 8px}
+p{margin:6px 0}.mute{color:var(--mute);font-size:.9rem}
+button,.btn,select,input,textarea{font:inherit;color:inherit}
+button,.btn,select{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 13px;cursor:pointer;min-height:42px}
+.primary{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5}
+input[type=text],textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+textarea{font:15px/1.5 ui-monospace,monospace}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin:12px 0}
+.song{display:flex;gap:8px;align-items:center;margin:8px 0}.song button:first-child{flex:1;text-align:left}
+.orig{background:#fff;border-radius:8px;overflow-x:auto}.wide{position:relative;min-width:860px}.orig img,.orig canvas{display:block;width:100%;height:auto}
+.hand{display:flex;gap:6px;overflow-x:auto;padding:8px 0 4px;align-items:stretch}
+.tag{font-size:.75rem;font-weight:700;align-self:center;min-width:28px}
+.col{min-width:48px;padding:3px;border-radius:11px;border:2px solid var(--line);display:flex;flex-direction:column;gap:3px;flex:none}
+.col.sel{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.cell{flex:1;min-height:30px;padding:3px 6px;border-radius:7px;background:color-mix(in srgb,var(--c) 15%,transparent);font-weight:700;line-height:1.2;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.cell .held{opacity:.6}.cell em{font-size:.6em;font-weight:400;margin-left:2px}.grace{font-size:.65rem;color:var(--mute);text-align:center}
+.cell.none{background:none;color:var(--mute)}.cell small{font-weight:400;font-size:.65em;opacity:.7;margin-left:1px}
+.col.sel .cell:not(.none){background:var(--c);color:#fff}
+.labels{display:flex;flex-direction:column;justify-content:space-around;position:sticky;left:0;background:var(--card);z-index:1;flex:none;padding-right:3px}
+.mark{position:absolute;top:0;bottom:0;width:22px;margin-left:-11px;background:rgba(245,190,20,.32);border-radius:5px;pointer-events:none}
+.barline{width:2px;background:var(--line);flex:none;margin:2px}
+.kb{overflow-x:auto;margin-top:4px}.kb svg{display:block}
+pre{margin:0;white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace}
+.chords{display:flex;gap:10px;overflow-x:auto;padding-top:8px}
+.chord{flex:none;border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
+.chord b{font-size:1.15rem;display:block}.chord>div{display:flex;justify-content:center}
+.page{position:relative;margin:8px 0}.page img{width:100%;display:block;background:#fff}
+.box{position:absolute;left:0;right:0;border:2px solid var(--rh);background:rgba(217,85,44,.07);color:#b23c17;font-weight:700;font-size:.8rem;padding:0 4px}
+.status{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0;font-weight:600}
+.status:empty{display:none}
+details summary{cursor:pointer;color:var(--mute);font-size:.9rem;padding:6px 0}
+</style>
+</head>
+<body>
+<main>
+<div class="status" id="status" role="status"></div>
+<div id="view"></div>
+</main>
+<script src="lib/pdf.min.js"></script>
+<script src="lib/pdf.worker.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/opensheetmusicdisplay.min.js"></script>
+<script src="omr.js"></script>
+<script src="vector.js"></script>
+<script src="store.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const h=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k in e?e[k]=v:e.setAttribute(k,v);e.append(...kids.filter(x=>x!=null&&x!==false));return e};
+const status=t=>{$("status").textContent=t||""};
+let solfege=false;try{solfege=localStorage.getItem("solfege")==="1"}catch{}
+
+/* ---------- pitches ---------- */
+const PC={C:0,D:2,E:4,F:5,G:7,A:9,B:11},SHARP=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"],FLAT=["C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"];
+const SOL={C:"Do",D:"Re",E:"Mi",F:"Fa",G:"Sol",A:"La",B:"Si"};
+const ACC={"":0,"#":1,"b":-1,"##":2,"x":2,"bb":-2,"n":0};
+const pretty=n=>{const a=n.slice(1).replace(/##|x/,"𝄪").replace(/bb/,"𝄫").replace("#","♯").replace("b","♭");return(solfege?SOL[n[0]]:n[0])+a};
+function pitch(s){const m=/^([A-G])(##|bb|#|b|x|n)?(-?\d)$/.exec(s);if(!m)return null;const acc=m[2]==="n"?"":m[2]||"";return{name:m[1]+acc,oct:+m[3],midi:12*(+m[3]+1)+PC[m[1]]+ACC[acc]}}
+
+/* ---------- sound ---------- */
+let ac;
+function play(midis,spread){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();midis.forEach((m,i)=>{const t=ac.currentTime+i*(spread||0),o=ac.createOscillator(),g=ac.createGain();o.type="triangle";o.frequency.value=440*2**((m-69)/12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.22,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+1.1);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+1.2)})}catch{}}
+
+/* ---------- keyboard ---------- */
+/* marks: Map midi -> {c:color,label,faint} */
+function keyboard(marks,lo,hi,ww=28){
+  lo=Math.floor(lo/12)*12;hi=Math.floor(hi/12)*12+11;
+  const NS="http://www.w3.org/2000/svg",svg=document.createElementNS(NS,"svg"),H=ww*4.2;
+  const el=(t,a,txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;svg.append(e);return e};
+  const white=m=>![1,3,6,8,10].includes(m%12);let n=0;const pos={},blacks=[];
+  for(let m=lo;m<=hi;m++){if(white(m)){pos[m]=n*ww;n++}else{pos[m]=n*ww-ww*.3;blacks.push(m)}}
+  svg.setAttribute("width",n*ww+1);svg.setAttribute("height",H+1);svg.setAttribute("viewBox",`-0.5 0 ${n*ww+1} ${H+1}`);
+  const key=(m,w,ht,base)=>{const k=marks.get(m);el("rect",{x:pos[m],y:0,width:w,height:ht,rx:3,fill:base,stroke:"#444"});
+    if(k){el("rect",{x:pos[m]+1,y:1,width:w-2,height:ht-2,rx:3,fill:k.c,"fill-opacity":k.faint?.35:1});
+      if(k.label)el("text",{x:pos[m]+w/2,y:ht-(white(m)?18:7),"text-anchor":"middle","font-size":ww*(solfege?.36:.44),"font-weight":700,fill:k.faint?"#111":"#fff"},k.label)}};
+  for(let m=lo;m<=hi;m++)if(white(m))key(m,ww,H,"#fff");
+  for(let m=lo;m<=hi;m+=12)el("text",{x:pos[m]+ww/2,y:H-5,"text-anchor":"middle","font-size":ww*.34,fill:"#555"},m===60?"mid C":"C"+(m/12-1));
+  blacks.forEach(m=>key(m,ww*.6,H*.62,"#222"));
+  svg.setAttribute("role","img");svg.setAttribute("aria-label","Piano keyboard: "+[...marks].filter(x=>!x[1].faint).map(x=>x[1].label).join(" "));
+  const d=h("div",{className:"kb"});d.append(svg);d.firstPos=m=>pos[m]||0;return d;
+}
+
+/* ---------- notes row: text <-> steps ---------- */
+/* "C4 [E4 G4] R | D4" */
+function parseLine(t){const out=[];const re=/\[([^\]]*)\]|(\|)|([^\s\[\]|]+)/g;let m;
+  while((m=re.exec(t))){if(m[2])out.push("|");else{const ps=(m[1]??m[3]).split(/[\s,]+/).map(pitch).filter(Boolean);if(ps.length)out.push(ps.sort((a,b)=>a.midi-b.midi));else if(/^(r|rest)$/i.test(m[3]||""))out.push([])}}return out}
+const colorOf=(clef,i)=>clef==="bass"||(!clef&&i)?"var(--lh)":"var(--rh)";
+const labelOf=(clef,i,n)=>n===2?(i?"LH":"RH"):n===1?(clef==="bass"?"LH":"RH"):"S"+(i+1);
+
+/* Merge the staves into columns of notes that are played together.
+   x = horizontal position on the page (0..1); without it, spread notes evenly inside each bar. */
+function columns(staves,tol){
+  const parsed=staves.map(st=>parseLine(st.text)),count=p=>p.filter(x=>x!=="|").length;
+  const haveX=staves.every((st,i)=>st.x&&st.x.length===count(parsed[i]));
+  const bars=Math.max(1,...parsed.map(p=>p.filter((x,i)=>x==="|"&&i<p.length-1).length+1));
+  const all=[];
+  parsed.forEach((p,si)=>{const split=[[]];p.forEach(x=>x==="|"?split.push([]):split[split.length-1].push(x));let n=0;
+    split.forEach((bar,bi)=>bar.forEach((notes,i)=>{const tag=(haveX&&staves[si].tags?.[n])||{};all.push({si,bi,notes,tag,pos:haveX?staves[si].x[n++]:(bi+(i+.5)/bar.length)/bars})}))});
+  all.sort((a,b)=>a.pos-b.pos||a.si-b.si);
+  const gap=haveX?(tol||.012):.2/bars/8,cols=[];
+  for(const t of all){const c=cols[cols.length-1];
+    if(c&&t.pos-c.pos<=gap&&!c.parts[t.si]&&!c.grace===!t.tag.g&&(haveX||c.bi===t.bi)){c.parts[t.si]=t.notes;c.tags[t.si]=t.tag}
+    else cols.push({pos:t.pos,bi:t.bi,grace:t.tag.g,parts:{[t.si]:t.notes},tags:{[t.si]:t.tag}})}
+  return{cols,haveX}}
+
+function notesBlock(staves,tol,onPick){
+  const wrap=h("div"),{cols,haveX}=columns(staves,tol),all=cols.flatMap(c=>Object.values(c.parts).flat());
+  if(!all.length){wrap.append(h("p",{className:"mute"},"No notes found on this line."));return wrap}
+  let lo=Math.min(...all.map(p=>p.midi)),hi=Math.max(...all.map(p=>p.midi));
+  if(hi-lo<23){lo=Math.min(lo,60);hi=Math.max(hi,lo+23)}
+  const kbBox=h("div"),seq=[],n=staves.length;
+  const held=(c,i,p)=>(c.tags[i]?.h||[]).includes(p.name+p.oct);
+  const struck=c=>Object.entries(c.parts).flatMap(([i,x])=>x.filter(p=>!held(c,i,p)));
+  const draw=col=>{const marks=new Map();
+    cols.forEach(c=>Object.entries(c.parts).forEach(([i,x])=>x.forEach(p=>marks.set(p.midi,{c:colorOf(staves[i].clef,+i),label:pretty(p.name),faint:true}))));
+    let first=null;if(col)Object.entries(col.parts).reverse().forEach(([i,x])=>x.forEach(p=>{marks.set(p.midi,{c:held(col,i,p)?"#8a8f9c":colorOf(staves[i].clef,+i),label:pretty(p.name)});first=first==null?p.midi:Math.min(first,p.midi)}));
+    const old=kbBox.firstChild?.scrollLeft??null,k=keyboard(marks,lo,hi);kbBox.replaceChildren(k);
+    if(old!=null)k.scrollLeft=old;
+    if(first!=null){const t=k.firstPos(first);if(t<k.scrollLeft+10||t>k.scrollLeft+k.clientWidth-40)k.scrollLeft=t-40}};
+  const strip=h("div",{className:"hand"});
+  strip.append(h("div",{className:"labels"},...staves.map((st,i)=>h("span",{className:"tag",style:`color:${colorOf(st.clef,i)}`},labelOf(st.clef,i,n)))));
+  let bar=null;
+  cols.forEach(c=>{if(bar!==null&&c.bi>bar)strip.append(h("span",{className:"barline"}));bar=bar===null?c.bi:Math.max(bar,c.bi);
+    const b=h("button",{className:"col"},...staves.map((st,i)=>{const x=c.parts[i],cell=h("span",{className:x?"cell":"cell none",style:`--c:${colorOf(st.clef,i)}`});
+      if(x)(x.length?[...x].reverse():[null]).forEach(p=>cell.append(p?h("span",{className:held(c,i,p)?"held":""},pretty(p.name),h("small",{},p.oct),held(c,i,p)?h("em",{},"hold"):null):h("span",{},"rest")));else cell.append("·");return cell}),c.grace?h("span",{className:"grace"},"quick"):null);
+    b.onclick=()=>{wrap.querySelectorAll(".sel").forEach(e=>e.classList.remove("sel"));b.classList.add("sel");draw(c);play(struck(c).map(p=>p.midi));if(onPick)onPick(haveX?c.pos:null)};
+    strip.append(b);seq.push(b)});
+  const step=d=>{const cur=wrap.querySelector(".sel"),at=cur?(seq.indexOf(cur)+d+seq.length)%seq.length:0;seq[at].click();
+    strip.scrollTo({left:seq[at].offsetLeft-strip.offsetLeft-strip.clientWidth/2,behavior:"smooth"})};
+  wrap.append(strip,kbBox,h("div",{className:"bar"},h("button",{textContent:"◀ Back",onclick:()=>step(-1)}),h("button",{className:"primary",textContent:"Next ▶",onclick:()=>step(1)})),
+    h("p",{className:"mute"},"Each box is played together: right hand on top, left hand below. “Hold” (grey key) means keep it down, don’t press again. “Quick” is a grace note, played just before the next box."));
+  draw();return wrap;
+}
+
+/* ---------- chords ---------- */
+const QUAL={"":[0,4,7],"maj":[0,4,7],"m":[0,3,7],"min":[0,3,7],"-":[0,3,7],"5":[0,7],"6":[0,4,7,9],"m6":[0,3,7,9],"7":[0,4,7,10],"maj7":[0,4,7,11],"M7":[0,4,7,11],"m7":[0,3,7,10],"min7":[0,3,7,10],"mmaj7":[0,3,7,11],"dim":[0,3,6],"°":[0,3,6],"dim7":[0,3,6,9],"°7":[0,3,6,9],"m7b5":[0,3,6,10],"ø":[0,3,6,10],"aug":[0,4,8],"+":[0,4,8],"sus":[0,5,7],"sus4":[0,5,7],"sus2":[0,2,7],"7sus4":[0,5,7,10],"add9":[0,4,7,14],"madd9":[0,3,7,14],"9":[0,4,7,10,14],"maj9":[0,4,7,11,14],"m9":[0,3,7,10,14],"11":[0,7,10,14,17],"13":[0,4,10,14,21],"7b9":[0,4,7,10,13],"7#9":[0,4,7,10,15]};
+const rootPC=r=>(PC[r[0]]+(r[1]==="#"?1:r[1]==="b"?-1:0)+12)%12;
+function chord(tok){const m=/^([A-G][#b]?)([^\/]*?)(?:\/([A-G][#b]?))?$/.exec(tok.replace(/♯/g,"#").replace(/♭/g,"b").replace(/^[(\[]+|[)\],.|:]+$/g,""));
+  if(!m||!(m[2] in QUAL))return null;const root=rootPC(m[1]),bass=m[3]?rootPC(m[3]):root;
+  const flats=m[1].includes("b")||m[1]==="F"||(/^(m(?!aj)|dim|-)/.test(m[2])&&["D","G","C"].includes(m[1]));
+  return{tok,root,bass,iv:QUAL[m[2]],names:flats?FLAT:SHARP}}
+const OPEN={C:"x32010",A:"x02220",G:"320003",E:"022100",D:"xx0232",Am:"x02210",Em:"022000",Dm:"xx0231",C7:"x32310",A7:"x02020",G7:"320001",E7:"020100",D7:"xx0212",B7:"x21202",F:"133211",Cmaj7:"x32000",Amaj7:"x02120",Dmaj7:"xx0222",Fmaj7:"xx3210",Am7:"x02010",Em7:"022030",Dm7:"xx0211",Dsus4:"xx0233",Asus4:"x02230",Dsus2:"xx0230",Asus2:"x02200",Esus4:"022200",Bm:"x24432"};
+const TUNE=[40,45,50,55,59,64];
+function guitarShape(c){
+  const key=c.tok.replace(/min/,"m");if(OPEN[key])return[...OPEN[key]].map(x=>x==="x"?-1:+x);
+  const tones=c.iv.map(i=>(c.root+i)%12),need=c.iv.length>3?c.iv.filter(i=>i!==7).map(i=>(c.root+i)%12):tones;
+  let best=null,score=-1e9;
+  for(let p=1;p<=9;p++){
+    const opts=TUNE.map(t=>{const o=[-1];if(tones.includes(t%12))o.push(0);for(let f=p;f<p+4;f++)if(tones.includes((t+f)%12))o.push(f);return o});
+    const cur=[];const rec=s=>{
+      if(s===6){const on=cur.map((f,i)=>f<0?null:i).filter(x=>x!=null);if(on.length<3)return;
+        const pcs=on.map(i=>(TUNE[i]+cur[i])%12);if(pcs[0]!==c.bass||!need.every(t=>pcs.includes(t)))return;
+        if(on[on.length-1]-on[0]+1!==on.length)return;
+        const fr=cur.filter(f=>f>0),min=fr.length?Math.min(...fr):0,atMin=fr.filter(f=>f===min).length;
+        const barre=atMin>1&&!cur.slice(cur.indexOf(min)).includes(0);
+        const fingers=fr.length-(barre?atMin-1:0);if(fingers>4)return;
+        const sc=on.length*3-p*1.2-fingers+cur.filter(f=>f===0).length;
+        if(sc>score){score=sc;best=cur.slice()}return}
+      for(const f of opts[s]){cur[s]=f;rec(s+1)}};
+    rec(0)}
+  return best}
+function guitarSVG(shape){
+  const NS="http://www.w3.org/2000/svg",svg=document.createElementNS(NS,"svg");svg.setAttribute("width",96);svg.setAttribute("height",112);svg.setAttribute("viewBox","0 0 96 112");
+  const el=(t,a,x)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;svg.append(e)};
+  const fr=shape.filter(f=>f>0),base=Math.max(...fr,0)>4?Math.min(...fr):1,X=i=>20+i*13,Y=j=>18+j*21;
+  for(let i=0;i<6;i++)el("line",{x1:X(i),x2:X(i),y1:Y(0),y2:Y(4),stroke:"currentColor","stroke-opacity":.6});
+  for(let j=0;j<=4;j++)el("line",{x1:X(0),x2:X(5),y1:Y(j),y2:Y(j),stroke:"currentColor","stroke-width":j===0&&base===1?4:1});
+  if(base>1)el("text",{x:2,y:Y(.5)+4,"font-size":11,fill:"currentColor"},base+"fr");
+  shape.forEach((f,i)=>{if(f<=0)el("text",{x:X(i),y:12,"text-anchor":"middle","font-size":11,fill:"currentColor"},f<0?"×":"○");else el("circle",{cx:X(i),cy:Y(f-base+.5),r:5.5,fill:"currentColor"})});
+  return svg}
+function chordCard(c){
+  const notes=[];let prev=48+c.root;c.iv.forEach(i=>notes.push(prev=48+c.root+i));
+  const up=notes.map(m=>m+12),marks=new Map();
+  up.forEach(m=>marks.set(m,{c:"var(--rh)",label:pretty(c.names[m%12])}));
+  const bass=48+c.bass;marks.set(bass,{c:"var(--lh)",label:pretty(c.names[c.bass])});
+  const shape=guitarShape(c),g=h("div");if(shape)g.append(guitarSVG(shape));else g.append(h("span",{className:"mute"},"no easy guitar shape"));
+  const names=c.iv.map(i=>pretty(c.names[(c.root+i)%12])).join(" · ");
+  return h("div",{className:"chord"},h("b",{},c.tok),h("div",{className:"mute"},names),
+    keyboard(marks,48,Math.max(...up,71),18),g,
+    h("button",{textContent:"♪ Hear",onclick:()=>play([bass,...up],.04)}))}
+const isChordLine=l=>{const t=l.trim().split(/\s+/).filter(x=>x&&!/^[|\-:x\d()/%.]+$/i.test(x));return t.length&&t.filter(chord).length/t.length>=.6};
+function chordRows(text){
+  const rows=[];let pending=[];
+  text.split("\n").forEach(line=>{
+    const inline=[...line.matchAll(/\[([^\]]+)\]/g)].map(m=>chord(m[1])).filter(Boolean);
+    if(inline.length){rows.push({text:[...pending,line].join("\n"),chords:inline});pending=[]}
+    else if(isChordLine(line)){if(pending.some(isChordLine)){rows.push({text:pending.join("\n"),chords:pending.filter(isChordLine).join(" ").split(/\s+/).map(chord).filter(Boolean)});pending=[]}pending.push(line)}
+    else{pending.push(line);if(pending.some(isChordLine)){rows.push({text:pending.join("\n"),chords:pending.filter(isChordLine).join(" ").split(/\s+/).map(chord).filter(Boolean)});pending=[]}}});
+  if(pending.join("").trim())rows.push({text:pending.join("\n"),chords:pending.filter(isChordLine).join(" ").split(/\s+/).map(chord).filter(Boolean)});
+  return rows}
+
+/* ---------- storage ---------- */
+let db=null,assets=null;const mem=new Map();
+const ready=(async()=>{try{const store=await openStore();db=store.db;assets=store.assets;navigator.storage?.persist?.().catch(()=>{})}catch{}})();
+const col=()=>db.collection("songs");
+const rowsCol=id=>db.collection("rows/"+id);
+async function listSongs(){if(db){const s=await col().get();s.docs.forEach(d=>{if(!mem.has(d.id))mem.set(d.id,{id:d.id,...d.data()})})}return[...mem.values()].sort((a,b)=>b.created-a.created)}
+async function saveSong(s){mem.set(s.id,s);if(!db)return;const{id,rows,xml,...meta}=s;try{await col().doc(id).set(meta)}catch(e){status("Couldn't save: "+(e.message||e.code))}}
+async function saveRow(s,i){if(!db)return;const{blob,url,...r}=s.rows[i];try{await rowsCol(s.id).doc("r"+String(i).padStart(3,"0")).set(r)}catch(e){status("Couldn't save a line: "+(e.message||e.code))}}
+async function upload(blob){if(!assets)return null;try{return(await assets.upload(blob)).id}catch(e){status("Couldn't save a file: "+(e.message||e.code));return null}}
+async function loadRows(s){if(s.rows)return;s.rows=[];if(!db)return;const q=await rowsCol(s.id).get();q.docs.slice().sort((a,b)=>a.id<b.id?-1:1).forEach(d=>s.rows.push(JSON.parse(JSON.stringify(d.data()))));for(const r of s.rows){const b=r.img&&await assets.get(r.img);if(b){r.blob=b;r.url=URL.createObjectURL(b)}}}
+async function removeSong(s){mem.delete(s.id);if(!db)return;try{await loadRows(s);for(let i=0;i<(s.rows||[]).length;i++){if(s.rows[i].img&&assets)await assets.delete(s.rows[i].img).catch(()=>{});await rowsCol(s.id).doc("r"+String(i).padStart(3,"0")).delete()}if(s.file&&assets)await assets.delete(s.file).catch(()=>{});await col().doc(s.id).delete()}catch(e){status("Couldn't delete everything: "+(e.message||e.code))}}
+const newSong=(type,title)=>({id:"s"+Date.now().toString(36),type,title,created:Date.now()});
+
+/* ---------- backup ---------- */
+const toData=b=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>no(f.error);f.readAsDataURL(b)});
+async function fromData(u){return(await fetch(u)).blob()}
+async function backup(){
+  await ready;if(!db)return status("Saving isn't available, so there is nothing to back up.");
+  status("Preparing backup…");
+  try{const songs=[];for(const meta of await listSongs()){const s={...meta};delete s.rows;await loadRows(s);
+      const rows=[];for(const r of s.rows){const{blob,url,img,...rest}=r;rows.push({...rest,picture:blob?await toData(blob):null})}
+      const{rows:_,xml,file,...keep}=s;const b=file&&await assets.get(file);songs.push({...keep,rows,xml:b?JSON.parse(await b.text()).xml:null})}
+    if(!songs.length)return status("No songs to back up yet.");
+    const a=h("a",{href:URL.createObjectURL(new Blob([JSON.stringify({app:"note-by-note",songs})],{type:"application/json"})),download:"note-by-note-backup.json"});
+    document.body.append(a);a.click();a.remove();status("Backup saved to your downloads: "+songs.length+(songs.length===1?" song.":" songs."))}
+  catch(e){status("Couldn't make the backup: "+(e.message||e))}}
+async function restore(f){
+  await ready;if(!db)return status("This browser isn't letting the app save.");
+  status("Restoring…");
+  try{const d=JSON.parse(await f.text());if(d.app!=="note-by-note"||!Array.isArray(d.songs))throw new Error("that isn't a Note by Note backup file");
+    for(const{rows,xml,...meta}of d.songs){
+      if(!/^s[a-z0-9]+$/.test(meta.id))continue;
+      const old=(await listSongs()).find(x=>x.id===meta.id);if(old)await removeSong(old);
+      const s={...meta,rows:[]};
+      if(xml)s.file=await upload(new Blob([JSON.stringify({xml})],{type:"application/json"}));
+      for(let i=0;i<(rows||[]).length;i++){const{picture,...r}=rows[i];if(picture&&picture.startsWith("data:image/"))r.img=await upload(await fromData(picture));s.rows.push(r);await saveRow(s,i)}
+      delete s.rows;await saveSong(s)}
+    await home();status("Restored "+d.songs.length+(d.songs.length===1?" song.":" songs."))}
+  catch(e){status("Couldn't restore: "+(e.message||e))}}
+
+/* ---------- home ---------- */
+let token=0;
+function show(...nodes){token++;status("");$("view").replaceChildren(...nodes.filter(Boolean));scrollTo(0,0)}
+function fileButton(label,accept,multiple,fn,primary){const i=h("input",{type:"file",accept,multiple,hidden:true,onchange:()=>{if(i.files.length)fn([...i.files]);i.value=""}});return h("label",{className:"btn"+(primary?" primary":"")},label,i)}
+function solToggle(redraw){return h("button",{textContent:solfege?"Names: Do Re Mi":"Names: C D E",onclick:()=>{solfege=!solfege;try{localStorage.setItem("solfege",solfege?"1":"0")}catch{}redraw()}})}
+async function home(){
+  const list=h("div",{},h("p",{className:"mute"},"Loading your songs…"));
+  show(h("h1",{},"Note by Note"),h("p",{className:"mute"},"Your music line by line, with note names and keys under each line."),
+    h("div",{className:"bar"},fileButton("📷 Photo or PDF","image/*,application/pdf",true,importPictures,true),
+      fileButton("MusicXML file","",false,f=>importXML(f[0])),
+      h("button",{textContent:"Chords",onclick:chordEditor}),solToggle(home)),
+    h("h2",{},"Your songs"),list,
+    h("h2",{},"Backup"),h("p",{className:"mute"},"Songs stay on this device. Save a backup file to keep them safe or move them to another device."),h("div",{className:"bar"},h("button",{textContent:"Save backup",onclick:backup}),fileButton("Restore backup",".json,application/json",false,f=>restore(f[0]))),
+    h("h2",{},"Try an example"),h("div",{className:"bar"},h("button",{textContent:"Ode to Joy",onclick:demoXML}),h("button",{textContent:"Chord example",onclick:()=>openSong({id:"demo-c",type:"chords",title:"Chord example",text:"[Verse]\nC        G        Am       F\n\n[Chorus]\nF   G7   Em7   Am   Dm7   G7sus4   C/E   Bb",demo:true})})));
+  const t=token;
+  await ready;
+  let songs=[];try{songs=await listSongs()}catch(e){status("Couldn't load saved songs.")}
+  if(t!==token)return;
+  list.replaceChildren(...(songs.length?songs.map(s=>{let sure=false;const del=h("button",{textContent:"✕","aria-label":"Delete "+s.title,onclick:async()=>{if(!sure){sure=true;del.textContent="Delete?";setTimeout(()=>{sure=false;del.textContent="✕"},3000);return}await removeSong(s);home()}});
+    return h("div",{className:"song"},h("button",{textContent:s.title+(s.type==="chords"?"  · chords":""),onclick:()=>openSong(s)}),del)}):[h("p",{className:"mute"},db?"Nothing saved yet. Songs you add are saved on this device.":"Nothing yet. This browser isn't letting the app save, for example in a private tab.")]));
+}
+function header(s,redraw){return[h("div",{className:"bar"},h("button",{textContent:"← Songs",onclick:home}),solToggle(redraw)),h("h1",{},s.title)]}
+async function openSong(s){
+  try{if(s.type==="chords")return chordView(s);if(s.type==="xml")return await xmlView(s);await ready;await loadRows(s);pictureView(s)}
+  catch(e){status("Couldn't open this song: "+(e.message||e.code||e))}}
+
+/* ---------- chords ---------- */
+function chordEditor(s){
+  const old=s&&s.id?s:null;
+  const title=h("input",{type:"text",placeholder:"Song title",value:old?.title||""});
+  const ta=h("textarea",{rows:12,placeholder:"Paste chords, with or without lyrics:\n\nC      G      Am     F\nyour words here",value:old?.text||""});
+  show(h("div",{className:"bar"},h("button",{textContent:"← Songs",onclick:home})),h("h1",{},"Chords"),title,h("p"),ta,
+    h("div",{className:"bar"},h("button",{className:"primary",textContent:"Show chords",onclick:async()=>{
+      if(!ta.value.trim())return status("Type or paste some chords first.");
+      const song=old&&!old.demo?old:newSong("chords","");song.title=title.value.trim()||"Chords";song.text=ta.value;await ready;await saveSong(song);chordView(song)}})));
+}
+function chordView(s){
+  const rows=chordRows(s.text);
+  show(...header(s,()=>chordView(s)),h("div",{className:"bar"},h("button",{textContent:"Edit",onclick:()=>chordEditor(s)})),
+    h("p",{className:"mute"},"Orange keys: right hand. Blue key: bass note for the left hand. Swipe sideways for more chords."),
+    ...rows.map(r=>h("div",{className:"card"},h("pre",{},r.text),r.chords.length?h("div",{className:"chords"},...r.chords.map(chordCard)):null)));
+}
+
+/* ---------- MusicXML ---------- */
+async function readXMLFile(f){
+  if(!/\.mxl$/i.test(f.name))return f.text();
+  const zip=await JSZip.loadAsync(f);let path;const c=zip.file("META-INF/container.xml");
+  if(c)path=/full-path="([^"]+)"/.exec(await c.async("string"))?.[1];
+  path=path||Object.keys(zip.files).find(n=>/\.(xml|musicxml)$/i.test(n)&&!n.startsWith("META"));
+  return zip.file(path).async("string")}
+function xmlData(xml){
+  const d=new DOMParser().parseFromString(xml,"application/xml");const part=d.querySelector("score-partwise > part");
+  if(!part)throw new Error("This doesn't look like a MusicXML score.");
+  const measures=[...part.children].filter(e=>e.tagName==="measure");let n=1;const clefs={};
+  const q=(e,s)=>e.querySelector(s)?.textContent;
+  const bars=measures.map(m=>{m.querySelectorAll("attributes > staves").forEach(e=>n=Math.max(n,+e.textContent));
+    m.querySelectorAll("attributes > clef").forEach(c=>clefs[c.getAttribute("number")||1]=q(c,"sign")==="F"?"bass":"treble");
+    let t=0,last=0;const at={};
+    for(const e of m.children){const dur=+q(e,":scope > duration")||0;
+      if(e.tagName==="backup")t-=dur;else if(e.tagName==="forward")t+=dur;
+      else if(e.tagName==="note"){const chordNote=e.querySelector(":scope > chord"),on=chordNote?last:t;if(!chordNote){last=t;t+=dur}
+        const st=+q(e,":scope > staff")||1,p=e.querySelector("pitch"),tied=[...e.querySelectorAll(":scope > tie")].some(x=>x.getAttribute("type")==="stop");
+        if(e.querySelector(":scope > grace")||(!p&&!e.querySelector("rest"))||tied)continue;
+        const slot=((at[st]=at[st]||new Map()));if(!slot.has(on))slot.set(on,[]);
+        if(p){const alter=+q(p,"alter")||0;slot.get(on).push(q(p,"step")+({"-2":"bb","-1":"b",1:"#",2:"##"}[alter]||"")+q(p,"octave"))}}}
+    const len=Math.max(1,...Object.values(at).flatMap(x=>[...x.keys()]).map(k=>k+1),t);at.len=len;return at});
+  return{n,clefs:{...clefs},bars}}
+async function xmlView(s){
+  status("Opening…");
+  if(!s.xml){await ready;const b=assets&&await assets.get(s.file);if(!b)throw new Error("file missing");s.xml=JSON.parse(await b.text()).xml}
+  const data=xmlData(s.xml),per=innerWidth<600?2:4,cards=[];
+  for(let a=0;a<data.bars.length;a+=per){
+    const part=data.bars.slice(a,a+per);
+    const staves=Array.from({length:data.n},(_,i)=>{const sorted=part.map(b=>[...(b[i+1]||new Map())].sort((x,y)=>x[0]-y[0]));return{clef:data.clefs[i+1],text:sorted.map(v=>v.map(([,n])=>n.length?"["+n.join(" ")+"]":"R").join(" ")).join(" | "),x:sorted.flatMap((v,k)=>v.map(([on])=>(k+on/part[k].len)/part.length))}});
+    const orig=h("div",{className:"orig"},h("p",{style:"color:#555;padding:8px;margin:0"},`Bars ${a+1}–${a+part.length}`));
+    cards.push({card:h("div",{className:"card"},orig,notesBlock(staves,.001)),orig,a,b:a+part.length})}
+  show(...header(s,()=>xmlView(s)),...cards.map(c=>c.card));
+  if(!window.opensheetmusicdisplay){status("The score drawing library didn't load; note names still work.");return}
+  const t=token;
+  for(const c of cards){if(t!==token)return;
+    try{const box=h("div",{style:`width:${Math.max(c.orig.clientWidth,300)}px`});c.orig.replaceChildren(box);
+      const o=new opensheetmusicdisplay.OpenSheetMusicDisplay(box,{autoResize:false,backend:"svg",drawTitle:false,drawSubtitle:false,drawComposer:false,drawLyricist:false,drawPartNames:false,drawFromMeasureNumber:c.a+1,drawUpToMeasureNumber:c.b});
+      const src=s.xml.trim();await o.load(src.startsWith("<?xml")?src:'<?xml version="1.0"?>'+src);o.zoom=innerWidth<600?.7:.9;o.render();box.style.width="100%";
+      const svg=box.querySelector("svg");if(svg){const w=+svg.getAttribute("width")||svg.clientWidth,ht=+svg.getAttribute("height")||svg.clientHeight;if(!svg.getAttribute("viewBox"))svg.setAttribute("viewBox",`0 0 ${w} ${ht}`);svg.setAttribute("width","100%");svg.removeAttribute("height");svg.style.height="auto"}
+    }catch(e){c.orig.replaceChildren(h("p",{style:"color:#555;padding:8px"},`Bars ${c.a+1}–${c.b} (couldn't draw the score)`))}
+    await new Promise(r=>setTimeout(r))}
+}
+async function importXML(f){
+  try{status("Reading file…");const xml=await readXMLFile(f);xmlData(xml);
+    const s=newSong("xml",f.name.replace(/\.\w+$/,""));s.xml=xml;await ready;
+    s.file=await upload(new Blob([JSON.stringify({xml})],{type:"application/json"}));
+    if(s.file)await saveSong(s);else mem.set(s.id,s);await xmlView(s)}
+  catch(e){status("Couldn't read that file: "+e.message)}}
+function demoXML(){
+  const tune=["E E F G","G F E D","C C D E","E.5 D.1 D2","E E F G","G F E D","C C D E","D.5 C.1 C2"];
+  const bars=tune.map((m,i)=>`<measure number="${i+1}">${i?"":"<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"}${m.split(" ").map(t=>{const[d,type,dot]=t.includes(".5")?[3,"quarter",1]:t.includes(".1")?[1,"eighth",0]:t.endsWith("2")?[4,"half",0]:[2,"quarter",0];return`<note><pitch><step>${t[0]}</step><octave>4</octave></pitch><duration>${d}</duration><type>${type}</type>${dot?"<dot/>":""}</note>`}).join("")}</measure>`).join("");
+  openSong({id:"demo-x",type:"xml",title:"Ode to Joy (Beethoven)",xml:`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${bars}</part></score-partwise>`})}
+
+/* ---------- photo / PDF ---------- */
+const canvas=(w,ht)=>h("canvas",{width:w,height:ht});
+const toBlob=c=>new Promise(r=>c.toBlob(r,"image/jpeg",.9));
+async function pagesOf(files){
+  const pages=[],exact=[];
+  for(const f of files){
+    if(f.type==="application/pdf"||/\.pdf$/i.test(f.name)){
+      const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+      for(let i=1;i<=Math.min(pdf.numPages,12);i++){const p=await pdf.getPage(i),v=p.getViewport({scale:1}),vp=p.getViewport({scale:1600/v.width}),c=canvas(vp.width,vp.height);
+        const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);await p.render({canvasContext:x,viewport:vp}).promise;pages.push(c);
+        /* digitally drawn sheets: read the shapes themselves */
+        let found=[];try{found=VEC.read(await VEC.shapes(p,pdfjsLib),v.width)}catch(e){console.warn(e)}
+        if(found.some(y=>y.staves.some(st=>st.x.length>3)))exact.push(...cropSystems(c,found,c.width/v.width))}
+    }else{const img=await createImageBitmap(f),k=Math.min(2.5,1600/img.width),c=canvas(Math.round(img.width*k),Math.round(img.height*k));c.getContext("2d").drawImage(img,0,0,c.width,c.height);pages.push(c)}}
+  return{pages,exact}}
+function cropSystems(c,found,k){
+  return found.map((y,i)=>{const prev=found[i-1],next=found[i+1],m=y.s*7;
+    const a=Math.max(0,prev?Math.max(y.top-m,(prev.bot+y.top)/2-y.s):y.top-m)*k,b=Math.min(c.height/k,next?Math.min(y.bot+m,(y.bot+next.top)/2+y.s):y.bot+m)*k;
+    const cut=canvas(c.width,Math.round(b-a));cut.getContext("2d").drawImage(c,0,a,c.width,b-a,0,0,cut.width,cut.height);
+    return{canvas:cut,row:{staves:y.staves,tol:y.tol,chords:[],by:"pdf",v:2}}})}
+async function saveExact(title,lines){
+  await ready;const s=newSong("pics",title);s.exact=true;s.rows=[];await saveSong(s);
+  for(let i=0;i<lines.length;i++){status(`Saving line ${i+1} of ${lines.length}…`);const blob=await toBlob(lines[i].canvas),r={...lines[i].row,blob,url:URL.createObjectURL(blob),img:await upload(blob)};s.rows.push(r);await saveRow(s,i)}
+  pictureView(s)}
+/* find staff systems: rows of pixels that are mostly ink are staff lines */
+function findSystems(c){
+  const W=c.width,H=c.height,px=c.getContext("2d").getImageData(0,0,W,H).data,gray=new Uint8Array(W*H);let sum=0;
+  for(let i=0;i<W*H;i++){gray[i]=(px[i*4]*3+px[i*4+1]*6+px[i*4+2])/10;sum+=gray[i]}
+  const thr=sum/(W*H)*.78,dark=(x,y)=>gray[y*W+x]<thr,lines=[];
+  for(let y=0;y<H;y++){let n=0;for(let x=0;x<W;x++)if(dark(x,y))n++;if(n>W*.4){const l=lines[lines.length-1];if(l&&y-l[1]<=2)l[1]=y;else lines.push([y,y])}}
+  const ys=lines.map(l=>(l[0]+l[1])/2),staves=[];
+  for(let i=0;i+4<ys.length;){const g=[0,1,2,3].map(k=>ys[i+k+1]-ys[i+k]),a=(ys[i+4]-ys[i])/4;
+    if(a>3&&a<W/30&&g.every(d=>Math.abs(d-a)<a*.3)){staves.push({top:ys[i],bot:ys[i+4],s:a});i+=5}else i++}
+  if(!staves.length)return[];
+  const joined=(a,b)=>{const y0=Math.ceil(a.bot+2),y1=Math.floor(b.top-2);if(y1-y0>a.s*14)return false;
+    for(let x=0;x<W;x++){let n=0;for(let y=y0;y<y1;y++)if(dark(x,y)||(x+1<W&&dark(x+1,y)))n++;if(n>(y1-y0)*.95)return true}return false};
+  const sys=[{...staves[0]}];
+  for(let i=1;i<staves.length;i++){if(joined(staves[i-1],staves[i]))sys[sys.length-1].bot=staves[i].bot;else sys.push({...staves[i]})}
+  return sys.map((s,i)=>{const prev=sys[i-1],next=sys[i+1],m=s.s*6;
+    const y0=Math.max(0,prev?Math.max(s.top-m,(prev.bot+s.top)/2-s.s):s.top-m);
+    const y1=Math.min(H,next?Math.min(s.bot+m,(s.bot+next.top)/2+s.s):s.bot+m);
+    return[Math.round(y0),Math.round(y1)]})}
+const slices=(H,n)=>Array.from({length:n},(_,i)=>[Math.round(i*H/n),Math.round((i+1)*H/n)]);
+async function importPictures(files){
+  let pages,exact;try{status("Opening pages…");({pages,exact}=await pagesOf(files))}catch(e){return status("Couldn't open that file. Try a JPG, PNG or PDF.")}
+  if(exact.length&&files.length===1)return saveExact(files[0].name.replace(/\.\w+$/,"").replace(/_/g," "),exact);
+  const items=pages.map(c=>{const auto=findSystems(c);return{c,auto,boxes:auto.length?auto:slices(c.height,4)}});
+  const title=h("input",{type:"text",value:files[0].name.replace(/\.\w+$/,""),"aria-label":"Song title"});
+  const blocks=items.map((it,n)=>{const layer=h("div",{className:"page"},h("img",{src:it.c.toDataURL("image/jpeg",.7),alt:"Page "+(n+1)}));
+    const draw=()=>{layer.querySelectorAll(".box").forEach(e=>e.remove());it.boxes.forEach(([a,b],i)=>layer.append(h("div",{className:"box",style:`top:${a/it.c.height*100}%;height:${(b-a)/it.c.height*100}%`},"Line "+(i+1))))};draw();
+    const sel=h("select",{"aria-label":"Lines on this page",onchange:()=>{it.boxes=sel.value==="auto"?it.auto:sel.value==="0"?[]:slices(it.c.height,+sel.value);draw()}},
+      it.auto.length?h("option",{value:"auto"},`Auto (${it.auto.length} lines)`):null,...[1,2,3,4,5,6,7,8,9,10].map(k=>h("option",{value:k},k+" equal parts")),h("option",{value:0},"Skip this page"));
+    if(!it.auto.length)sel.value="4";
+    return h("div",{className:"card"},h("div",{className:"bar"},h("b",{},"Page "+(n+1)),sel),layer)});
+  show(h("div",{className:"bar"},h("button",{textContent:"← Songs",onclick:home})),h("h1",{},"Check the lines"),
+    h("p",{className:"mute"},"Each orange box should hold one line of music (for piano, both staves). If not, choose a number of parts instead. A PDF or screenshot reads best; photos should be flat, straight and well lit."),
+    title,...blocks,h("div",{className:"bar"},h("button",{className:"primary",textContent:"Read the notes",onclick:async e=>{
+      e.target.disabled=true;await ready;const s=newSong("pics",title.value.trim()||"Sheet music");s.rows=[];
+      const crops=items.flatMap(it=>it.boxes.map(([a,b])=>{const c=canvas(it.c.width,b-a);c.getContext("2d").drawImage(it.c,0,a,c.width,c.height,0,0,c.width,c.height);return c}));
+      if(!crops.length){e.target.disabled=false;return status("Every page is set to skip.")}
+      await saveSong(s);
+      for(let i=0;i<crops.length;i++){status(`Saving line ${i+1} of ${crops.length}…`);const blob=await toBlob(crops[i]),r={blob,url:URL.createObjectURL(blob),img:await upload(blob),staves:null};s.rows.push(r);await saveRow(s,i)}
+      pictureView(s)}})));
+}
+async function rowBlob(r){
+  if(!r.blob){const b=r.img&&assets&&await assets.get(r.img);if(!b)throw new Error("The picture for this line is missing.");r.blob=b}
+  return r.blob}
+/* the built-in reader: runs on this device, no Claude usage */
+async function readRow(s,i){
+  const r=s.rows[i],bmp=await createImageBitmap(await rowBlob(r)),k=1600/bmp.width,c=canvas(1600,Math.round(bmp.height*k)),x=c.getContext("2d",{willReadFrequently:true});
+  x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);
+  const out=OMR.readLine(x.getImageData(0,0,c.width,c.height),{key:s.key??null});
+  r.staves=out.staves;r.tol=out.tol||0;r.chords=[];r.by="app";r.v=2;r.detected=out.detected??null;r.used=out.key;await saveRow(s,i)}
+/* notes read earlier by AI have no positions: borrow them from the built-in reader, keeping the notes as they are */
+async function addPositions(s,i){
+  const r=s.rows[i],bmp=await createImageBitmap(await rowBlob(r)),k=1600/bmp.width,c=canvas(1600,Math.round(bmp.height*k)),x=c.getContext("2d",{willReadFrequently:true});
+  x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);
+  const out=OMR.readLine(x.getImageData(0,0,c.width,c.height));if(out.staves.length!==r.staves.length)return;
+  r.staves.forEach((st,n)=>{const toks=t=>parseLine(t).filter(v=>v!=="|").map(v=>v.map(p=>p.name[0]+p.oct).join());
+    const a=toks(st.text),b=toks(out.staves[n].text),xs=out.staves[n].x,d=Array.from({length:a.length+1},()=>new Array(b.length+1).fill(0));
+    for(let p=a.length-1;p>=0;p--)for(let q=b.length-1;q>=0;q--)d[p][q]=a[p]===b[q]?d[p+1][q+1]+1:Math.max(d[p+1][q],d[p][q+1]);
+    const pos=new Array(a.length).fill(null);for(let p=0,q=0;p<a.length&&q<b.length;){if(a[p]===b[q]){pos[p++]=xs[q++]}else if(d[p+1][q]>=d[p][q+1])p++;else q++}
+    if(pos.filter(v=>v!=null).length<a.length*.5)return;
+    for(let p=0;p<a.length;p++)if(pos[p]==null){let l=p-1,u=p+1;while(u<a.length&&pos[u]==null)u++;
+      const from=l<0?(xs[0]??.15):pos[l],to=u>=a.length?Math.max(from,xs[xs.length-1]??.9):pos[u];pos[p]=from+(to-from)/(u-l)*(p-l)}
+    st.x=pos});
+  r.tol=out.tol;r.v=2;await saveRow(s,i)}
+function pictureView(s){
+  const cards=[];let t;
+  const fill=i=>{const r=s.rows[i],body=cards[i];body.replaceChildren();
+    if(!r.staves){body.append(h("p",{className:"mute"},"Reading…"));return}
+    if(r.staves.length){const mark=body.parentNode.querySelector(".mark");
+      body.append(notesBlock(r.staves,r.tol,x=>{mark.hidden=x==null;if(x!=null){mark.style.left=x*100+"%";const view=mark.closest(".orig");view.scrollTo({left:x*mark.parentNode.clientWidth-view.clientWidth/2,behavior:"smooth"})}}))}
+    const cs=(r.chords||[]).map(chord).filter(Boolean);if(cs.length)body.append(h("div",{className:"chords"},...cs.map(chordCard)));
+    if(!r.staves.length&&!cs.length)body.append(h("p",{className:"mute"},"No music staff found on this line."));
+    const areas=r.staves.map((st,k)=>h("textarea",{rows:2,value:st.text,"aria-label":"Notes, staff "+(k+1)}));
+    body.append(h("details",{},h("summary",{},"Fix a wrong note"),h("p",{className:"mute"},"Write notes like F#4 or Bb3, chords in [brackets], | between bars."),...areas,
+      h("div",{className:"bar"},areas.length?h("button",{textContent:"Save fix",onclick:async()=>{areas.forEach((a,k)=>r.staves[k].text=a.value);await saveRow(s,i);fill(i)}}):null)))};
+  const readAll=async force=>{const mine=t;
+    const fail=(i,e)=>{if(mine===token)cards[i].replaceChildren(h("p",{className:"mute"},"Couldn't read this line: "+(e.message||e)))};
+    for(let i=0;i<s.rows.length;i++){const r=s.rows[i];if(mine!==token)return;
+      const stale=!r.staves||(r.by==="app"&&r.v!==2);
+      if(!force&&!stale&&r.v)continue;
+      status(`Reading line ${i+1} of ${s.rows.length}…`);await new Promise(done=>setTimeout(done,30));
+      try{if(force||stale)await readRow(s,i);else await addPositions(s,i);if(mine===token)fill(i)}catch(e){if(force||stale)fail(i,e)}}
+    /* a song has one key signature: use the one most lines agree on */
+    if(s.key==null){const n={};s.rows.forEach(r=>{if(r.by==="app"&&r.detected!=null)n[r.detected]=(n[r.detected]||0)+1});
+      const common=Object.keys(n).sort((a,b)=>n[b]-n[a])[0];
+      if(common!==undefined)for(let i=0;i<s.rows.length;i++){const r=s.rows[i];if(mine!==token)return;
+        if(r.by==="app"&&r.used!==+common){status("Checking the key…");const was=r.detected;s.key=+common;
+          try{await readRow(s,i);r.detected=was;await saveRow(s,i);if(mine===token)fill(i)}catch(e){fail(i,e)}finally{s.key=null}}}}
+    if(mine===token)status("")};
+  const keySel=h("select",{"aria-label":"Key signature",onchange:async()=>{if(keySel.value==="auto")delete s.key;else s.key=+keySel.value;s.key===undefined&&(s.key=null);await saveSong(s);readAll(true)}},
+    h("option",{value:"auto"},"Key: automatic"),...[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>h("option",{value:k},"Key: "+(k===0?"no ♯ or ♭":Math.abs(k)+(k>0?" ♯":" ♭")))));
+  keySel.value=s.key==null?"auto":String(s.key);
+  const nodes=s.rows.map((r,i)=>{cards[i]=h("div");return h("div",{className:"card"},h("div",{className:"orig"},h("div",{className:"wide"},h("img",{src:r.url||"",alt:"Line "+(i+1)+" of the original"}),h("div",{className:"mark",hidden:true}))),cards[i])});
+  show(...header(s,()=>pictureView(s)),h("p",{className:"mute"},s.exact?"Notes were taken directly from the PDF on your device.":"Notes are read on your device. Mistakes happen, so check against the original. If many sharps or flats are wrong, set the key."),
+    s.exact?null:h("div",{className:"bar"},keySel),...nodes);
+  t=token;s.rows.forEach((_,i)=>fill(i));readAll(false);
+}
+home();
+</script>
+</body>
+</html>
