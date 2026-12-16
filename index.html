@@ -52,6 +52,11 @@ pre{margin:0;white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace}
 .status{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0;font-weight:600}
 .status:empty{display:none}
 details summary{cursor:pointer;color:var(--mute);font-size:.9rem;padding:6px 0}
+.col.unsure{border-style:dashed;border-color:var(--rh)}.col.unsure::after{content:"?";color:var(--rh);font-weight:700;text-align:center}
+.col.inloop{background:color-mix(in srgb,#f5be14 25%,transparent)}
+.player{position:sticky;top:0;z-index:4;background:var(--bg);padding:2px 0;border-bottom:1px solid var(--line)}.player .bar{margin:5px 0;gap:6px;flex-wrap:nowrap}.player input[type=range]{flex:1;min-width:0}.player button,.player select{min-height:36px;padding:5px 10px}
+.circle{position:absolute;width:34px;height:34px;min-height:0;margin:-17px;padding:0;border-radius:50%;border:2px solid var(--rh);background:rgba(217,85,44,.08);z-index:2}
+.sym{position:fixed;left:12px;right:12px;bottom:12px;max-width:420px;margin:auto;z-index:9;background:var(--card);border:2px solid var(--ink);border-radius:14px;padding:14px;box-shadow:0 8px 30px #0005}
 </style>
 </head>
 <body>
@@ -66,6 +71,10 @@ details summary{cursor:pointer;color:var(--mute);font-size:.9rem;padding:6px 0}
 <script src="omr.js"></script>
 <script src="vector.js"></script>
 <script src="store.js"></script>
+<script src="flags.js"></script>
+<script src="player.js"></script>
+<script src="symbols.js"></script>
+<script src="sync.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -126,7 +135,7 @@ function columns(staves,tol){
     else cols.push({pos:t.pos,bi:t.bi,grace:t.tag.g,parts:{[t.si]:t.notes},tags:{[t.si]:t.tag}})}
   return{cols,haveX}}
 
-function notesBlock(staves,tol,onPick){
+function notesBlock(staves,tol,onPick,exactTime){
   const wrap=h("div"),{cols,haveX}=columns(staves,tol),all=cols.flatMap(c=>Object.values(c.parts).flat());
   if(!all.length){wrap.append(h("p",{className:"mute"},"No notes found on this line."));return wrap}
   let lo=Math.min(...all.map(p=>p.midi)),hi=Math.max(...all.map(p=>p.midi));
@@ -146,8 +155,14 @@ function notesBlock(staves,tol,onPick){
   cols.forEach(c=>{if(bar!==null&&c.bi>bar)strip.append(h("span",{className:"barline"}));bar=bar===null?c.bi:Math.max(bar,c.bi);
     const b=h("button",{className:"col"},...staves.map((st,i)=>{const x=c.parts[i],cell=h("span",{className:x?"cell":"cell none",style:`--c:${colorOf(st.clef,i)}`});
       if(x)(x.length?[...x].reverse():[null]).forEach(p=>cell.append(p?h("span",{className:held(c,i,p)?"held":""},pretty(p.name),h("small",{},p.oct),held(c,i,p)?h("em",{},"hold"):null):h("span",{},"rest")));else cell.append("·");return cell}),c.grace?h("span",{className:"grace"},"quick"):null);
-    b.onclick=()=>{wrap.querySelectorAll(".sel").forEach(e=>e.classList.remove("sel"));b.classList.add("sel");draw(c);play(struck(c).map(p=>p.midi));if(onPick)onPick(haveX?c.pos:null)};
+    b.onclick=()=>{b._show();play(struck(c).map(p=>p.midi))};
+    b._pos=haveX?c.pos:null;
+    b._hands=Object.entries(c.parts).map(([i,x])=>({hand:labelOf(staves[i].clef,+i,n),midis:x.filter(p=>!held(c,i,p)).map(p=>p.midi)}));
+    b._show=()=>{wrap.querySelectorAll(".sel").forEach(e=>e.classList.remove("sel"));document.querySelectorAll("#view .col.sel").forEach(e=>e.classList.remove("sel"));b.classList.add("sel");draw(c);if(onPick)onPick(haveX?c.pos:null)};
     strip.append(b);seq.push(b)});
+  /* the reader has no rhythm: space on the page stands in for time (MusicXML positions are exact) */
+  const gaps=cols.slice(1).map((c,k)=>c.pos-cols[k].pos).filter(g=>g>0).sort((p,q)=>p-q),usual=gaps[gaps.length>>1]||1;
+  seq.forEach((b,k)=>{const next=cols[k+1];b._len=cols[k].grace?.25:!next||!haveX?1:Math.min(exactTime?4:2.2,Math.max(.5,(next.pos-cols[k].pos)/usual))});
   const step=d=>{const cur=wrap.querySelector(".sel"),at=cur?(seq.indexOf(cur)+d+seq.length)%seq.length:0;seq[at].click();
     strip.scrollTo({left:seq[at].offsetLeft-strip.offsetLeft-strip.clientWidth/2,behavior:"smooth"})};
   wrap.append(strip,kbBox,h("div",{className:"bar"},h("button",{textContent:"◀ Back",onclick:()=>step(-1)}),h("button",{className:"primary",textContent:"Next ▶",onclick:()=>step(1)})),
@@ -218,22 +233,34 @@ const ready=(async()=>{try{const store=await openStore();db=store.db;assets=stor
 const col=()=>db.collection("songs");
 const rowsCol=id=>db.collection("rows/"+id);
 async function listSongs(){if(db){const s=await col().get();s.docs.forEach(d=>{if(!mem.has(d.id))mem.set(d.id,{id:d.id,...d.data()})})}return[...mem.values()].sort((a,b)=>b.created-a.created)}
-async function saveSong(s){mem.set(s.id,s);if(!db)return;const{id,rows,xml,...meta}=s;try{await col().doc(id).set(meta)}catch(e){status("Couldn't save: "+(e.message||e.code))}}
-async function saveRow(s,i){if(!db)return;const{blob,url,...r}=s.rows[i];try{await rowsCol(s.id).doc("r"+String(i).padStart(3,"0")).set(r)}catch(e){status("Couldn't save a line: "+(e.message||e.code))}}
+async function saveSong(s){if(!s.demo){s.updated=Date.now();Sync.later()}await putSong(s)}
+async function putSong(s){mem.set(s.id,s);if(!db)return;const{id,rows,xml,...meta}=s;try{await col().doc(id).set(meta)}catch(e){status("Couldn't save: "+(e.message||e.code))}}
+async function saveRow(s,i){await putRow(s,i);if(db&&!s.demo&&s.title){const{rows,...meta}=s;meta.updated=s.updated=Date.now();await putSong(meta);mem.set(s.id,s);Sync.later()}}
+async function putRow(s,i){if(!db)return;const{blob,url,...r}=s.rows[i];try{await rowsCol(s.id).doc("r"+String(i).padStart(3,"0")).set(r)}catch(e){status("Couldn't save a line: "+(e.message||e.code))}}
 async function upload(blob){if(!assets)return null;try{return(await assets.upload(blob)).id}catch(e){status("Couldn't save a file: "+(e.message||e.code));return null}}
 async function loadRows(s){if(s.rows)return;s.rows=[];if(!db)return;const q=await rowsCol(s.id).get();q.docs.slice().sort((a,b)=>a.id<b.id?-1:1).forEach(d=>s.rows.push(JSON.parse(JSON.stringify(d.data()))));for(const r of s.rows){const b=r.img&&await assets.get(r.img);if(b){r.blob=b;r.url=URL.createObjectURL(b)}}}
-async function removeSong(s){mem.delete(s.id);if(!db)return;try{await loadRows(s);for(let i=0;i<(s.rows||[]).length;i++){if(s.rows[i].img&&assets)await assets.delete(s.rows[i].img).catch(()=>{});await rowsCol(s.id).doc("r"+String(i).padStart(3,"0")).delete()}if(s.file&&assets)await assets.delete(s.file).catch(()=>{});await col().doc(s.id).delete()}catch(e){status("Couldn't delete everything: "+(e.message||e.code))}}
+async function removeSong(s,fromSync){if(!fromSync)Sync.removed(s.id);mem.delete(s.id);if(!db)return;try{await loadRows(s);for(let i=0;i<(s.rows||[]).length;i++){if(s.rows[i].img&&assets)await assets.delete(s.rows[i].img).catch(()=>{});await rowsCol(s.id).doc("r"+String(i).padStart(3,"0")).delete()}if(s.file&&assets)await assets.delete(s.file).catch(()=>{});await col().doc(s.id).delete()}catch(e){status("Couldn't delete everything: "+(e.message||e.code))}}
 const newSong=(type,title)=>({id:"s"+Date.now().toString(36),type,title,created:Date.now()});
 
 /* ---------- backup ---------- */
 const toData=b=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>no(f.error);f.readAsDataURL(b)});
 async function fromData(u){return(await fetch(u)).blob()}
+async function packSong(meta){
+  const s={...meta};delete s.rows;await loadRows(s);
+  const rows=[];for(const r of s.rows){const{blob,url,img,...rest}=r;rows.push({...rest,picture:blob?await toData(blob):null})}
+  const{rows:_,xml,file,...keep}=s;const b=file&&await assets.get(file);return{...keep,rows,xml:b?JSON.parse(await b.text()).xml:null}}
+/* writes a packed song without changing its "updated" time */
+async function unpackSong({rows,xml,...meta}){
+  if(!/^s[a-z0-9]+$/.test(meta.id))return;
+  const old=(await listSongs()).find(x=>x.id===meta.id);if(old)await removeSong(old,true);
+  const s={...meta,rows:[]};
+  if(xml)s.file=await upload(new Blob([JSON.stringify({xml})],{type:"application/json"}));
+  for(let i=0;i<(rows||[]).length;i++){const{picture,...r}=rows[i];if(picture&&picture.startsWith("data:image/"))r.img=await upload(await fromData(picture));s.rows.push(r);await putRow(s,i)}
+  delete s.rows;await putSong(s)}
 async function backup(){
   await ready;if(!db)return status("Saving isn't available, so there is nothing to back up.");
   status("Preparing backup…");
-  try{const songs=[];for(const meta of await listSongs()){const s={...meta};delete s.rows;await loadRows(s);
-      const rows=[];for(const r of s.rows){const{blob,url,img,...rest}=r;rows.push({...rest,picture:blob?await toData(blob):null})}
-      const{rows:_,xml,file,...keep}=s;const b=file&&await assets.get(file);songs.push({...keep,rows,xml:b?JSON.parse(await b.text()).xml:null})}
+  try{const songs=[];for(const meta of await listSongs())songs.push(await packSong(meta));
     if(!songs.length)return status("No songs to back up yet.");
     const a=h("a",{href:URL.createObjectURL(new Blob([JSON.stringify({app:"note-by-note",songs})],{type:"application/json"})),download:"note-by-note-backup.json"});
     document.body.append(a);a.click();a.remove();status("Backup saved to your downloads: "+songs.length+(songs.length===1?" song.":" songs."))}
@@ -242,19 +269,13 @@ async function restore(f){
   await ready;if(!db)return status("This browser isn't letting the app save.");
   status("Restoring…");
   try{const d=JSON.parse(await f.text());if(d.app!=="note-by-note"||!Array.isArray(d.songs))throw new Error("that isn't a Note by Note backup file");
-    for(const{rows,xml,...meta}of d.songs){
-      if(!/^s[a-z0-9]+$/.test(meta.id))continue;
-      const old=(await listSongs()).find(x=>x.id===meta.id);if(old)await removeSong(old);
-      const s={...meta,rows:[]};
-      if(xml)s.file=await upload(new Blob([JSON.stringify({xml})],{type:"application/json"}));
-      for(let i=0;i<(rows||[]).length;i++){const{picture,...r}=rows[i];if(picture&&picture.startsWith("data:image/"))r.img=await upload(await fromData(picture));s.rows.push(r);await saveRow(s,i)}
-      delete s.rows;await saveSong(s)}
-    await home();status("Restored "+d.songs.length+(d.songs.length===1?" song.":" songs."))}
+    for(const song of d.songs)await unpackSong({...song,updated:Date.now()});
+    Sync.later();await home();status("Restored "+d.songs.length+(d.songs.length===1?" song.":" songs."))}
   catch(e){status("Couldn't restore: "+(e.message||e))}}
 
 /* ---------- home ---------- */
 let token=0;
-function show(...nodes){token++;status("");$("view").replaceChildren(...nodes.filter(Boolean));scrollTo(0,0)}
+function show(...nodes){token++;Player.stop();document.querySelector(".sym")?.remove();status("");$("view").replaceChildren(...nodes.filter(Boolean));scrollTo(0,0)}
 function fileButton(label,accept,multiple,fn,primary){const i=h("input",{type:"file",accept,multiple,hidden:true,onchange:()=>{if(i.files.length)fn([...i.files]);i.value=""}});return h("label",{className:"btn"+(primary?" primary":"")},label,i)}
 function solToggle(redraw){return h("button",{textContent:solfege?"Names: Do Re Mi":"Names: C D E",onclick:()=>{solfege=!solfege;try{localStorage.setItem("solfege",solfege?"1":"0")}catch{}redraw()}})}
 async function home(){
@@ -264,7 +285,8 @@ async function home(){
       fileButton("MusicXML file","",false,f=>importXML(f[0])),
       h("button",{textContent:"Chords",onclick:chordEditor}),solToggle(home)),
     h("h2",{},"Your songs"),list,
-    h("h2",{},"Backup"),h("p",{className:"mute"},"Songs stay on this device. Save a backup file to keep them safe or move them to another device."),h("div",{className:"bar"},h("button",{textContent:"Save backup",onclick:backup}),fileButton("Restore backup",".json,application/json",false,f=>restore(f[0]))),
+    h("h2",{},"Sync"),Sync.panel(),
+    h("h2",{},"Backup"),h("p",{className:"mute"},"Save a backup file to keep your songs safe."),h("div",{className:"bar"},h("button",{textContent:"Save backup",onclick:backup}),fileButton("Restore backup",".json,application/json",false,f=>restore(f[0]))),
     h("h2",{},"Try an example"),h("div",{className:"bar"},h("button",{textContent:"Ode to Joy",onclick:demoXML}),h("button",{textContent:"Chord example",onclick:()=>openSong({id:"demo-c",type:"chords",title:"Chord example",text:"[Verse]\nC        G        Am       F\n\n[Chorus]\nF   G7   Em7   Am   Dm7   G7sus4   C/E   Bb",demo:true})})));
   const t=token;
   await ready;
@@ -327,8 +349,8 @@ async function xmlView(s){
     const part=data.bars.slice(a,a+per);
     const staves=Array.from({length:data.n},(_,i)=>{const sorted=part.map(b=>[...(b[i+1]||new Map())].sort((x,y)=>x[0]-y[0]));return{clef:data.clefs[i+1],text:sorted.map(v=>v.map(([,n])=>n.length?"["+n.join(" ")+"]":"R").join(" ")).join(" | "),x:sorted.flatMap((v,k)=>v.map(([on])=>(k+on/part[k].len)/part.length))}});
     const orig=h("div",{className:"orig"},h("p",{style:"color:#555;padding:8px;margin:0"},`Bars ${a+1}–${a+part.length}`));
-    cards.push({card:h("div",{className:"card"},orig,notesBlock(staves,.001)),orig,a,b:a+part.length})}
-  show(...header(s,()=>xmlView(s)),...cards.map(c=>c.card));
+    cards.push({card:h("div",{className:"card"},orig,notesBlock(staves,.001,null,true)),orig,a,b:a+part.length})}
+  show(...header(s,()=>xmlView(s)),symbolGuide(),Player.bar(),...cards.map(c=>c.card));
   if(!window.opensheetmusicdisplay){status("The score drawing library didn't load; note names still work.");return}
   const t=token;
   for(const c of cards){if(t!==token)return;
@@ -369,7 +391,8 @@ function cropSystems(c,found,k){
   return found.map((y,i)=>{const prev=found[i-1],next=found[i+1],m=y.s*7;
     const a=Math.max(0,prev?Math.max(y.top-m,(prev.bot+y.top)/2-y.s):y.top-m)*k,b=Math.min(c.height/k,next?Math.min(y.bot+m,(y.bot+next.top)/2+y.s):y.bot+m)*k;
     const cut=canvas(c.width,Math.round(b-a));cut.getContext("2d").drawImage(c,0,a,c.width,b-a,0,0,cut.width,cut.height);
-    return{canvas:cut,row:{staves:y.staves,tol:y.tol,chords:[],by:"pdf",v:2}}})}
+    const marks=y.marks.map(q=>({t:q.t,x:q.x,y:(q.y-a/k)/((b-a)/k)})).filter(q=>q.y>0&&q.y<1);
+    return{canvas:cut,row:{marks,key:y.key,staves:y.staves,tol:y.tol,chords:[],by:"pdf",v:2}}})}
 async function saveExact(title,lines){
   await ready;const s=newSong("pics",title);s.exact=true;s.rows=[];await saveSong(s);
   for(let i=0;i<lines.length;i++){status(`Saving line ${i+1} of ${lines.length}…`);const blob=await toBlob(lines[i].canvas),r={...lines[i].row,blob,url:URL.createObjectURL(blob),img:await upload(blob)};s.rows.push(r);await saveRow(s,i)}
@@ -422,7 +445,7 @@ async function readRow(s,i){
   const r=s.rows[i],bmp=await createImageBitmap(await rowBlob(r)),k=1600/bmp.width,c=canvas(1600,Math.round(bmp.height*k)),x=c.getContext("2d",{willReadFrequently:true});
   x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);
   const out=OMR.readLine(x.getImageData(0,0,c.width,c.height),{key:s.key??null});
-  r.staves=out.staves;r.tol=out.tol||0;r.chords=[];r.by="app";r.v=2;r.detected=out.detected??null;r.used=out.key;await saveRow(s,i)}
+  r.flags=[];r.marks=r.marks||null;r.staves=out.staves;r.tol=out.tol||0;r.chords=[];r.by="app";r.v=2;r.detected=out.detected??null;r.used=out.key;await saveRow(s,i)}
 /* notes read earlier by AI have no positions: borrow them from the built-in reader, keeping the notes as they are */
 async function addPositions(s,i){
   const r=s.rows[i],bmp=await createImageBitmap(await rowBlob(r)),k=1600/bmp.width,c=canvas(1600,Math.round(bmp.height*k)),x=c.getContext("2d",{willReadFrequently:true});
@@ -445,9 +468,7 @@ function pictureView(s){
       body.append(notesBlock(r.staves,r.tol,x=>{mark.hidden=x==null;if(x!=null){mark.style.left=x*100+"%";const view=mark.closest(".orig");view.scrollTo({left:x*mark.parentNode.clientWidth-view.clientWidth/2,behavior:"smooth"})}}))}
     const cs=(r.chords||[]).map(chord).filter(Boolean);if(cs.length)body.append(h("div",{className:"chords"},...cs.map(chordCard)));
     if(!r.staves.length&&!cs.length)body.append(h("p",{className:"mute"},"No music staff found on this line."));
-    const areas=r.staves.map((st,k)=>h("textarea",{rows:2,value:st.text,"aria-label":"Notes, staff "+(k+1)}));
-    body.append(h("details",{},h("summary",{},"Fix a wrong note"),h("p",{className:"mute"},"Write notes like F#4 or Bb3, chords in [brackets], | between bars."),...areas,
-      h("div",{className:"bar"},areas.length?h("button",{textContent:"Save fix",onclick:async()=>{areas.forEach((a,k)=>r.staves[k].text=a.value);await saveRow(s,i);fill(i)}}):null)))};
+    if(r.staves.length)body.append(symbolsButton(r,body.parentNode.querySelector(".wide")),flagBar(s,i,body,()=>fill(i)))};
   const readAll=async force=>{const mine=t;
     const fail=(i,e)=>{if(mine===token)cards[i].replaceChildren(h("p",{className:"mute"},"Couldn't read this line: "+(e.message||e)))};
     for(let i=0;i<s.rows.length;i++){const r=s.rows[i];if(mine!==token)return;
@@ -467,10 +488,12 @@ function pictureView(s){
   keySel.value=s.key==null?"auto":String(s.key);
   const nodes=s.rows.map((r,i)=>{cards[i]=h("div");return h("div",{className:"card"},h("div",{className:"orig"},h("div",{className:"wide"},h("img",{src:r.url||"",alt:"Line "+(i+1)+" of the original"}),h("div",{className:"mark",hidden:true}))),cards[i])});
   show(...header(s,()=>pictureView(s)),h("p",{className:"mute"},s.exact?"Notes were taken directly from the PDF on your device.":"Notes are read on your device. Mistakes happen, so check against the original. If many sharps or flats are wrong, set the key."),
-    s.exact?null:h("div",{className:"bar"},keySel),...nodes);
+    s.exact?null:h("div",{className:"bar"},keySel),symbolGuide(),Player.bar(),...nodes);
   t=token;s.rows.forEach((_,i)=>fill(i));readAll(false);
 }
 home();
+Sync.now().then(c=>{if(c&&$("syncstate"))home()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)Player.stop();else Sync.now()});
 </script>
 </body>
 </html>

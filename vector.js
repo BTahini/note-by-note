@@ -59,12 +59,14 @@ function read(sh, width) {
     if (prev && sh.some(o => o.w < s*0.6 && o.y0 < prev.bot + s*0.3 && o.y1 > t.top - s*0.3 && o.x0 < prev.x0 + s*2)) last.push(t); else systems.push([t]); }
   const filled = sh.filter(o => o.fill && o.c >= 8 && o.m <= 1 && !o.l && is(o.w,1.05,1.6) && is(o.h,0.85,1.2));
   const grace = sh.filter(o => o.fill && o.c >= 8 && o.m <= 1 && !o.l && is(o.w,0.6,1.0) && is(o.h,0.5,0.82));
-  const hollow = sh.filter(o => o.fill && o.m === 2 && o.c >= 10 && o.l <= 2 && is(o.w,1.05,2.0) && is(o.h,0.85,1.3));
+  // half and whole notes: an outline with one hole. Some fonts draw a whole note with only 8 curves.
+  const hollow = sh.filter(o => o.fill && o.m === 2 && o.l <= 2 && is(o.h,0.85,1.3) && ((o.c >= 10 && is(o.w,1.05,2.0)) || (o.c >= 8 && is(o.w,1.4,2.3))));
   const heads = [...filled.map(o => ({o})), ...hollow.map(o => ({o})), ...grace.map(o => ({o, grace: true}))];
   const clefs = sh.filter(o => o.fill && o.c >= 20 && o.w > s*1.5 && ((is(o.h,4.5,8) && o.m >= 2) || (is(o.h,2.4,3.6) && is(o.w,1.9,3.3) && o.m === 3)))
     .map(o => ({ o, clef: o.h > s*4 ? "treble" : "bass" }));
   const accs = sh.filter(o => o.fill && o.m <= 2 && is(o.w,0.4,1.2) && is(o.h,1.6,3.4) && ((o.m === 2 && o.l >= 8) || (o.m === 2 && o.c >= 6 && o.h > s*2.1)))
-    .map(o => ({ o, t: o.c === 0 ? (o.w < s*0.78 ? "n" : "#") : "b" }));
+    // sharps and naturals are mostly straight lines (some fonts round their corners); flats are curves
+    .map(o => ({ o, t: o.c === 0 || o.l >= 8 ? (o.w < s*0.78 ? "n" : "#") : "b" }));
   const ledgers = sh.filter(o => o.h < s*0.3 && is(o.w,1.4,3));
   const ties = sh.filter(o => o.c >= 1 && o.c <= 4 && o.m === 1 && !o.l && o.w > s*0.9 && o.h < s*2.2);
   const dist = (t,y) => Math.max(t.top-y, y-t.bot, 0);
@@ -121,7 +123,22 @@ function read(sh, width) {
       return { clef: clefAt(t.x0 + s*4), key, x: xs, tags, text: toks.join(" ") };
     });
     const first = system[0], last = system[system.length-1];
-    return { top: first.top, bot: last.bot, s, key: out[0].key, tol: s*1.0/width, staves: out.map(({clef,text,x,tags}) => ({clef,text,x,tags})) };
+    // where the symbols are, for the "explain" circles
+    const marks = [], add = (t, o) => marks.push({ t, x: +(cx(o)/width).toFixed(4), y: cy(o) });
+    const inSys = o => cy(o) > first.top - s*3 && cy(o) < last.bot + s*3 && cx(o) > first.x0 - s && cx(o) < first.x1 + s;
+    clefs.filter(c => inSys(c.o)).forEach(c => add(c.clef, c.o));
+    system.forEach((t, i) => {
+      const near = accs.filter(a => inSys(a.o) && staffOf(a.o) === t).sort((a,b) => a.o.x0-b.o.x0), k = out[i].key;
+      const sig = near.slice(0, Math.abs(k));
+      if (sig.length) add(k > 0 ? "keysharp" : "keyflat", sig[sig.length >> 1].o);
+      near.slice(sig.length).forEach(a => add(a.t === "#" ? "sharp" : a.t === "b" ? "flat" : "natural", a.o));
+    });
+    ties.filter(inSys).forEach(o => add("tie", o));
+    bars.filter(o => Math.abs(o.y0 - first.top) < s*0.3 && o.x0 > first.x0 + s).forEach(o => add("barline", o));
+    const dots = sh.filter(o => o.fill && o.c >= 4 && !o.l && is(o.w,0.25,0.6) && is(o.h,0.25,0.6) && inSys(o));
+    const arcs = sh.filter(o => o.fill && o.c >= 4 && is(o.w,1.8,3.2) && is(o.h,0.8,1.8) && inSys(o));
+    dots.forEach(d => add(arcs.some(a => Math.abs(cx(a)-cx(d)) < s*0.4 && cy(d) > a.y0 - s*0.3 && cy(d) < a.y1 + s*0.3) ? "fermata" : "dot", d));
+    return { marks, top: first.top, bot: last.bot, s, key: out[0].key, tol: s*1.0/width, staves: out.map(({clef,text,x,tags}) => ({clef,text,x,tags})) };
   });
 }
 g.VEC = { shapes, read };
