@@ -24,8 +24,17 @@ async function shapes(page, lib) {
         else if (op === OPS.rectangle) { const [x,y,w,h] = c.slice(k, k+4); pt(x,y); pt(x+w,y+h); k += 4; n.r++; }
       }
       path = { x0, y0, x1, y1, w: x1-x0, h: y1-y0, ...n };
+      // some files draw all five staff lines as one path: give each line its own box
+      if (n.m > 1 && n.m === n.l && !n.c && !n.r) {
+        const at = j => [m[0]*c[j]+m[2]*c[j+1]+m[4], m[1]*c[j]+m[3]*c[j+1]+m[5]], lines = [];
+        for (let j = 0, q = 0; q+1 < ops.length && ops[q] === OPS.moveTo && ops[q+1] === OPS.lineTo; q += 2, j += 4) {
+          const p = at(j), e = at(j+2), w = Math.abs(e[0]-p[0]), h = Math.abs(e[1]-p[1]);
+          lines.push({ x0: Math.min(p[0],e[0]), y0: Math.min(p[1],e[1]), x1: Math.max(p[0],e[0]), y1: Math.max(p[1],e[1]), w, h, m: 1, l: 1, c: 0, r: 0 });
+        }
+        if (lines.length === n.m) path.lines = lines;
+      }
     } else if (paint.has(f) && path) { out.push({ ...path, fill: true }); path = null; }
-    else if (stroke.has(f) && path) { out.push({ ...path, fill: false }); path = null; }
+    else if (stroke.has(f) && path) { if (path.lines) out.push(...path.lines.map(o => ({ ...o, fill: false }))); else out.push({ ...path, fill: false }); path = null; }
     else if (f === OPS.endPath) path = null;
   }
   return out;
